@@ -1,12 +1,13 @@
 package protected
 
 import (
+	"fmt"
 	"sync"
 )
 
 // Protected provides thread-safe access to a value of any type.
 type Protected[T any] struct {
-	mu sync.RWMutex
+	mu  sync.RWMutex
 	val T
 }
 
@@ -15,6 +16,13 @@ func New[T any](initial T) *Protected[T] {
 	return &Protected[T]{
 		val: initial,
 	}
+}
+
+// To string converter
+func (p *Protected[T]) String() string {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return fmt.Sprint(p.val)
 }
 
 // Get safely retrieves the value.

@@ -1,6 +1,7 @@
 package protected
 
 import (
+	"fmt"
 	"sync"
 	"testing"
 )
@@ -135,5 +136,11 @@ func TestDifferentTypes(t *testing.T) {
 	valStruct = protStruct.Get()
 	if valStruct.A != 4 || valStruct.B != "updated!" {
 		t.Errorf("Expected {A: 4, B: 'updated!'}, got %+v", valStruct)
+	}
+
+	protInt := New(15)
+	str := fmt.Sprintf("v%s", protInt)
+	if str != "v15" {
+		t.Errorf("cant do String(). Expected 15 got %v", str)
 	}
 }
