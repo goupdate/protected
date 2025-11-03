@@ -88,7 +88,7 @@ package main
 
 import (
 	"fmt"
-	"github.com/yourusername/protected"
+	"github.com/goupdate/protected"
 )
 
 func main() {

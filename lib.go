@@ -3,6 +3,7 @@ package protected
 import (
 	"fmt"
 	"sync"
+	"encoding/json"
 )
 
 // Protected provides thread-safe access to a value of any type.
@@ -56,4 +57,19 @@ func (p *Protected[T]) DoWithRLock(action func(val *T)) {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	action(&p.val)
+}
+
+
+// MarshalJSON implements json.Marshaler interface.
+func (p *Protected[T]) MarshalJSON() ([]byte, error) {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return json.Marshal(p.val)
+}
+
+// UnmarshalJSON implements json.Unmarshaler interface.
+func (p *Protected[T]) UnmarshalJSON(data []byte) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return json.Unmarshal(data, &p.val)
 }

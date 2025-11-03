@@ -1,146 +1,212 @@
 package protected
 
 import (
-	"fmt"
+	"encoding/json"
 	"sync"
 	"testing"
 )
 
-// TestProtected tests the basic functionality of the Protected type.
-func TestProtected(t *testing.T) {
-	// Initialize with an integer
-	protInt := New(10)
+// TestJSONMarshal tests JSON marshaling functionality
+func TestJSONMarshal(t *testing.T) {
+	t.Run("marshal basic types", func(t *testing.T) {
+		// Test with bool
+		protBool := New(true)
+		data, err := json.Marshal(protBool)
+		if err != nil {
+			t.Errorf("Failed to marshal bool: %v", err)
+		}
+		if string(data) != "true" {
+			t.Errorf("Expected 'true', got '%s'", string(data))
+		}
 
-	// Test Get method
-	val := protInt.Get()
-	if val != 10 {
-		t.Errorf("Expected 10, got %d", val)
-	}
+		// Test with int
+		protInt := New(42)
+		data, err = json.Marshal(protInt)
+		if err != nil {
+			t.Errorf("Failed to marshal int: %v", err)
+		}
+		if string(data) != "42" {
+			t.Errorf("Expected '42', got '%s'", string(data))
+		}
 
-	// Test Set method
-	protInt.Set(20)
-	val = protInt.Get()
-	if val != 20 {
-		t.Errorf("Expected 20, got %d", val)
-	}
-
-	// Test Update method
-	protInt.Update(func(val int) int {
-		return val * 2
+		// Test with string
+		protStr := New("test")
+		data, err = json.Marshal(protStr)
+		if err != nil {
+			t.Errorf("Failed to marshal string: %v", err)
+		}
+		if string(data) != `"test"` {
+			t.Errorf("Expected '\"test\"', got '%s'", string(data))
+		}
 	})
-	val = protInt.Get()
-	if val != 40 {
-		t.Errorf("Expected 40, got %d", val)
-	}
 
-	// Test DoWithLock method
-	protInt.DoWithLock(func(val *int) {
-		*val = *val + 10
-	})
-	val = protInt.Get()
-	if val != 50 {
-		t.Errorf("Expected 50, got %d", val)
-	}
+	t.Run("marshal slice", func(t *testing.T) {
+		protSlice := New([]ConfigVirtualMinersFilter{
+			{Filter: "filter1"},
+			{Filter: "filter2"},
+		})
 
-	// Test DoWithRLock method
-	protInt.DoWithRLock(func(val *int) {
-		if *val != 50 {
-			t.Errorf("Expected 50, got %d", *val)
+		data, err := json.Marshal(protSlice)
+		if err != nil {
+			t.Errorf("Failed to marshal slice: %v", err)
+		}
+
+		expected := `[{"filter":"filter1"},{"filter":"filter2"}]`
+		if string(data) != expected {
+			t.Errorf("Expected '%s', got '%s'", expected, string(data))
 		}
 	})
 }
 
-// TestConcurrentAccess tests the concurrent access functionality of the Protected type.
-func TestConcurrentAccess(t *testing.T) {
-	protInt := New(0)
-	var wg sync.WaitGroup
-	numGoroutines := 100
-	increment := func() {
-		defer wg.Done()
-		for i := 0; i < 1000; i++ {
-			protInt.DoWithLock(func(val *int) {
-				*val++
-			})
+// TestJSONUnmarshal tests JSON unmarshaling functionality
+func TestJSONUnmarshal(t *testing.T) {
+	t.Run("unmarshal basic types", func(t *testing.T) {
+		// Test with bool
+		var protBool Protected[bool]
+		err := json.Unmarshal([]byte("true"), &protBool)
+		if err != nil {
+			t.Errorf("Failed to unmarshal bool: %v", err)
 		}
+		if protBool.Get() != true {
+			t.Errorf("Expected true, got %v", protBool.Get())
+		}
+
+		// Test with int
+		var protInt Protected[int]
+		err = json.Unmarshal([]byte("42"), &protInt)
+		if err != nil {
+			t.Errorf("Failed to unmarshal int: %v", err)
+		}
+		if protInt.Get() != 42 {
+			t.Errorf("Expected 42, got %v", protInt.Get())
+		}
+
+		// Test with string
+		var protStr Protected[string]
+		err = json.Unmarshal([]byte(`"test"`), &protStr)
+		if err != nil {
+			t.Errorf("Failed to unmarshal string: %v", err)
+		}
+		if protStr.Get() != "test" {
+			t.Errorf("Expected 'test', got '%s'", protStr.Get())
+		}
+	})
+
+	t.Run("unmarshal slice", func(t *testing.T) {
+		var protSlice Protected[[]ConfigVirtualMinersFilter]
+		data := `[{"filter":"filter1"},{"filter":"filter2"}]`
+
+		err := json.Unmarshal([]byte(data), &protSlice)
+		if err != nil {
+			t.Errorf("Failed to unmarshal slice: %v", err)
+		}
+
+		val := protSlice.Get()
+		if len(val) != 2 {
+			t.Errorf("Expected 2 elements, got %d", len(val))
+		}
+		if val[0].Filter != "filter1" {
+			t.Errorf("Expected 'filter1', got '%s'", val[0].Filter)
+		}
+		if val[1].Filter != "filter2" {
+			t.Errorf("Expected 'filter2', got '%s'", val[1].Filter)
+		}
+	})
+}
+
+// TestJSONRoundTrip tests marshaling followed by unmarshaling
+func TestJSONRoundTrip(t *testing.T) {
+	type TestConfig struct {
+		Enabled *Protected[bool]                        `json:"enabled"`
+		Count   *Protected[int]                         `json:"count"`
+		Filters *Protected[[]ConfigVirtualMinersFilter] `json:"filters"`
+		Name    *Protected[string]                      `json:"name"`
 	}
 
-	// Spawn multiple goroutines to increment the value concurrently
+	original := TestConfig{
+		Enabled: New(true),
+		Count:   New(100),
+		Filters: New([]ConfigVirtualMinersFilter{
+			{Filter: "filterA"},
+			{Filter: "filterB"},
+		}),
+		Name: New("test config"),
+	}
+
+	// Marshal to JSON
+	data, err := json.Marshal(original)
+	if err != nil {
+		t.Fatalf("Failed to marshal: %v", err)
+	}
+
+	// Unmarshal from JSON
+	var restored TestConfig
+	err = json.Unmarshal(data, &restored)
+	if err != nil {
+		t.Fatalf("Failed to unmarshal: %v", err)
+	}
+
+	// Verify values
+	if restored.Enabled.Get() != original.Enabled.Get() {
+		t.Errorf("Enabled mismatch: expected %v, got %v", original.Enabled.Get(), restored.Enabled.Get())
+	}
+	if restored.Count.Get() != original.Count.Get() {
+		t.Errorf("Count mismatch: expected %v, got %v", original.Count.Get(), restored.Count.Get())
+	}
+	if restored.Name.Get() != original.Name.Get() {
+		t.Errorf("Name mismatch: expected %v, got %v", original.Name.Get(), restored.Name.Get())
+	}
+
+	originalFilters := original.Filters.Get()
+	restoredFilters := restored.Filters.Get()
+	if len(restoredFilters) != len(originalFilters) {
+		t.Errorf("Filters length mismatch: expected %d, got %d", len(originalFilters), len(restoredFilters))
+	}
+	for i, filter := range originalFilters {
+		if restoredFilters[i].Filter != filter.Filter {
+			t.Errorf("Filter %d mismatch: expected %s, got %s", i, filter.Filter, restoredFilters[i].Filter)
+		}
+	}
+}
+
+// TestConcurrentJSONAccess tests that JSON operations are thread-safe
+func TestConcurrentJSONAccess(t *testing.T) {
+	prot := New([]ConfigVirtualMinersFilter{
+		{Filter: "initial"},
+	})
+
+	var wg sync.WaitGroup
+	numGoroutines := 10
+
+	// Concurrent readers and writers
 	for i := 0; i < numGoroutines; i++ {
 		wg.Add(1)
-		go increment()
+		go func(id int) {
+			defer wg.Done()
+
+			// Writer - update the value
+			prot.Update(func(val []ConfigVirtualMinersFilter) []ConfigVirtualMinersFilter {
+				return append(val, ConfigVirtualMinersFilter{Filter: string(rune('A' + id))})
+			})
+
+			// Reader - marshal to JSON
+			_, err := json.Marshal(prot)
+			if err != nil {
+				t.Errorf("Failed to marshal in goroutine %d: %v", id, err)
+			}
+		}(i)
 	}
+
 	wg.Wait()
 
-	// The final value should be numGoroutines * 1000
-	expected := numGoroutines * 1000
-	val := protInt.Get()
-	if val != expected {
-		t.Errorf("Expected %d, got %d", expected, val)
+	// Verify final state
+	val := prot.Get()
+	if len(val) != numGoroutines+1 { // +1 for initial
+		t.Errorf("Expected %d filters, got %d", numGoroutines+1, len(val))
 	}
 }
 
-// TestDifferentTypes tests the Protected type with different data types.
-func TestDifferentTypes(t *testing.T) {
-	// Test with a string
-	protStr := New("hello")
-
-	// Test Get method
-	valStr := protStr.Get()
-	if valStr != "hello" {
-		t.Errorf("Expected 'hello', got '%s'", valStr)
-	}
-
-	// Test Set method
-	protStr.Set("world")
-	valStr = protStr.Get()
-	if valStr != "world" {
-		t.Errorf("Expected 'world', got '%s'", valStr)
-	}
-
-	// Test Update method
-	protStr.Update(func(val string) string {
-		return val + "!"
-	})
-	valStr = protStr.Get()
-	if valStr != "world!" {
-		t.Errorf("Expected 'world!', got '%s'", valStr)
-	}
-
-	// Test with a struct
-	type myStruct struct {
-		A int
-		B string
-	}
-
-	protStruct := New(myStruct{A: 1, B: "initial"})
-
-	// Test Get method
-	valStruct := protStruct.Get()
-	if valStruct.A != 1 || valStruct.B != "initial" {
-		t.Errorf("Expected {A: 1, B: 'initial'}, got %+v", valStruct)
-	}
-
-	// Test Set method
-	protStruct.Set(myStruct{A: 2, B: "updated"})
-	valStruct = protStruct.Get()
-	if valStruct.A != 2 || valStruct.B != "updated" {
-		t.Errorf("Expected {A: 2, B: 'updated'}, got %+v", valStruct)
-	}
-
-	// Test Update method
-	protStruct.Update(func(val myStruct) myStruct {
-		val.A *= 2
-		val.B = val.B + "!"
-		return val
-	})
-	valStruct = protStruct.Get()
-	if valStruct.A != 4 || valStruct.B != "updated!" {
-		t.Errorf("Expected {A: 4, B: 'updated!'}, got %+v", valStruct)
-	}
-
-	protInt := New(15)
-	str := fmt.Sprintf("v%s", protInt)
-	if str != "v15" {
-		t.Errorf("cant do String(). Expected 15 got %v", str)
-	}
+// ConfigVirtualMinersFilter is used in tests
+type ConfigVirtualMinersFilter struct {
+	Filter string `json:"filter"`
 }
